@@ -42,13 +42,17 @@ jobs:
           GIT_COMMITTER_NAME: github-actions[bot]
           NPM_CONFIG_PROVENANCE: ${{ !github.event.repository.private }}
 
-      # gh creates each tag on the remote at the pushed commit.
+      # Runs after a partial publish failure and on retries: a release is missing when the version is on npm but has no GitHub release.
       - name: Create GitHub releases
+        if: ${{ !cancelled() }}
         run: |
-          for tag in $(git tag --points-at HEAD); do
-            name="${tag%@*}"
-            version="${tag##*@}"
-            awk -v v="$version" '$0 == "## " v { f = 1; next } /^## / { f = 0 } f' "packages/${name#*/}/CHANGELOG.md" > "$RUNNER_TEMP/notes.md"
+          for dir in packages/*; do
+            name=$(jq -r .name "$dir/package.json")
+            version=$(jq -r .version "$dir/package.json")
+            tag="$name@$version"
+            gh release view "$tag" > /dev/null 2>&1 && continue
+            npm view "$name@$version" version > /dev/null 2>&1 || continue
+            awk -v v="$version" '$0 == "## " v { f = 1; next } /^## / { f = 0 } f' "$dir/CHANGELOG.md" > "$RUNNER_TEMP/notes.md"
             gh release create "$tag" --target "$GITHUB_SHA" --notes-file "$RUNNER_TEMP/notes.md"
           done
         env:
