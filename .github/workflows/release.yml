@@ -23,7 +23,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - name: Setup Environment
@@ -52,19 +51,18 @@ jobs:
             for version in $(sed -n 's/^## \([0-9][^ ]*\)$/\1/p' "$dir/CHANGELOG.md"); do
               tag="$name@$version"
               gh release view "$tag" > /dev/null 2>&1 && continue
-              if ! out=$(npm view "$name@$version" version 2>&1); then
+              if ! out=$(npm view "$name@$version" gitHead 2>&1); then
                 # Only a 404 means unpublished; any other failure must not skip a release silently.
                 grep -q E404 <<< "$out" && continue
                 echo "::error::npm view $name@$version failed: $out"
                 exit 1
               fi
-              sha=$(git log --first-parent --reverse -G"^## $version\$" --format=%H -- "$dir/CHANGELOG.md" | sed -n 1p)
-              if [ -z "$sha" ]; then
-                echo "::error::no commit on this branch introduced $tag"
+              if [ -z "$out" ]; then
+                echo "::error::npm records no gitHead for $tag"
                 exit 1
               fi
               awk -v v="$version" '$0 == "## " v { f = 1; next } /^## / { f = 0 } f' "$dir/CHANGELOG.md" > "$RUNNER_TEMP/notes.md"
-              gh release create "$tag" --target "$sha" --notes-file "$RUNNER_TEMP/notes.md"
+              gh release create "$tag" --target "$out" --notes-file "$RUNNER_TEMP/notes.md"
             done
           done
         env:
