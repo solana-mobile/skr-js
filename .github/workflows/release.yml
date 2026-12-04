@@ -51,18 +51,18 @@ jobs:
             for version in $(sed -n 's/^## \([0-9][^ ]*\)$/\1/p' "$dir/CHANGELOG.md"); do
               tag="$name@$version"
               gh release view "$tag" > /dev/null 2>&1 && continue
-              if ! out=$(npm view "$name@$version" gitHead 2>&1); then
+              if ! sha=$(npm view "$name@$version" gitHead 2> "$RUNNER_TEMP/npm.err"); then
                 # Only a 404 means unpublished; any other failure must not skip a release silently.
-                grep -q E404 <<< "$out" && continue
-                echo "::error::npm view $name@$version failed: $out"
+                grep -q E404 "$RUNNER_TEMP/npm.err" && continue
+                echo "::error::npm view $name@$version failed: $(cat "$RUNNER_TEMP/npm.err")"
                 exit 1
               fi
-              if [ -z "$out" ]; then
+              if [ -z "$sha" ]; then
                 echo "::error::npm records no gitHead for $tag"
                 exit 1
               fi
               awk -v v="$version" '$0 == "## " v { f = 1; next } /^## / { f = 0 } f' "$dir/CHANGELOG.md" > "$RUNNER_TEMP/notes.md"
-              gh release create "$tag" --target "$out" --notes-file "$RUNNER_TEMP/notes.md"
+              gh release create "$tag" --target "$sha" --notes-file "$RUNNER_TEMP/notes.md"
             done
           done
         env:
