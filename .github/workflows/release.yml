@@ -23,6 +23,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Setup Environment
@@ -57,8 +58,13 @@ jobs:
                 echo "::error::npm view $name@$version failed: $out"
                 exit 1
               fi
+              sha=$(git log --first-parent --reverse -G"^## $version\$" --format=%H -- "$dir/CHANGELOG.md" | sed -n 1p)
+              if [ -z "$sha" ]; then
+                echo "::error::no commit on this branch introduced $tag"
+                exit 1
+              fi
               awk -v v="$version" '$0 == "## " v { f = 1; next } /^## / { f = 0 } f' "$dir/CHANGELOG.md" > "$RUNNER_TEMP/notes.md"
-              gh release create "$tag" --target "$GITHUB_SHA" --notes-file "$RUNNER_TEMP/notes.md"
+              gh release create "$tag" --target "$sha" --notes-file "$RUNNER_TEMP/notes.md"
             done
           done
         env:
