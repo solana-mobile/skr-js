@@ -50,16 +50,25 @@ jobs:
         run: |
           unpublished=""
           for package_json in packages/*/package.json; do
-            entry=$(jq -r 'select(.private != true) | "\(.name)@\(.version)"' "$package_json")
+            entry=$(git show "$GITHUB_SHA:$package_json" | jq -r 'select(.private != true) | "\(.name)@\(.version)"')
             [ -n "$entry" ] || continue
-            # An empty result means the version is not on npm yet.
-            [ -n "$(npm view "$entry" version 2>/dev/null)" ] || unpublished+="- \`$entry\`"$'\n'
+            status=0
+            published=$(npm view "$entry" version 2>"$RUNNER_TEMP/error.log") || status=$?
+            if [ "$status" -ne 0 ] && ! grep -q E404 "$RUNNER_TEMP/error.log"; then
+              cat "$RUNNER_TEMP/error.log"
+              exit 1
+            fi
+            [ -n "$published" ] || unpublished+="- \`$entry\`"$'\n'
           done
           if [ -z "$unpublished" ]; then
             echo "::notice::Every package version is already on npm, nothing to promote"
             exit 0
           fi
-          if ! gh api "repos/$GITHUB_REPOSITORY/branches/production" > /dev/null 2>&1; then
+          if ! gh api "repos/$GITHUB_REPOSITORY/branches/production" > /dev/null 2>"$RUNNER_TEMP/error.log"; then
+            if ! grep -q "HTTP 404" "$RUNNER_TEMP/error.log"; then
+              cat "$RUNNER_TEMP/error.log"
+              exit 1
+            fi
             echo "::notice::No production branch yet, skipping the promotion PR"
             exit 0
           fi
